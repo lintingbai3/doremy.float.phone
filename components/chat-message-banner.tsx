@@ -4,6 +4,7 @@
 // 不论从哪条链路产生的角色消息都会弹。桌面壳里原来那条链路会被壳环境分支拦住，
 // 这里完全独立，不依赖壳是否支持通知。
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { CHAT_MESSAGE_PUSHED_EVENT, getActiveChatSessionId, loadChatSessions, type ChatMessage } from "@/lib/chat-storage";
 import { loadCharacters } from "@/lib/character-storage";
 import { CHAT_OPEN_SESSION_EVENT } from "@/lib/chat-notification-events";
@@ -79,11 +80,11 @@ export function ChatMessageBanner() {
     setBanner(null);
   }, [clearTimer]);
 
-  const onPointerDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+  const onPointerDown = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
     dragRef.current = { startY: e.clientY, dy: 0, dragging: true, far: false };
   }, []);
 
-  const onPointerMove = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+  const onPointerMove = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag.dragging) return;
     const dy = Math.min(0, e.clientY - drag.startY);
