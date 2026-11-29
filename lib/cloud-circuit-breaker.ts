@@ -20,7 +20,7 @@ export type CloudBreakerState = {
     lastAt: number;
 };
 
-const KEY = "ai_phone_cloud_breaker_v1";
+const KEY = "ai_phone_cloud_breaker_v2";
 export const CLOUD_BREAKER_THRESHOLD = 5;
 export const CLOUD_BREAKER_CHANGED_EVENT = "cloud-breaker-changed";
 
@@ -54,9 +54,20 @@ export function cloudBreakerState(channel: CloudChannel): CloudBreakerState {
     return load()[channel] ?? { failures: 0, paused: false, lastError: "", lastAt: 0 };
 }
 
+/** 熔断自愈窗口：暂停超过这个时长后自动放行一次探测，避免永久卡死。 */
+export const CLOUD_BREAKER_COOLDOWN_MS = 5 * 60_000;
 /** 该通道是否已熔断（调用前先问，true 就别发请求）。 */
 export function cloudBreakerPaused(channel: CloudChannel): boolean {
-    return cloudBreakerState(channel).paused;
+    const state = cloudBreakerState(channel);
+    if (!state.paused) return false;
+    if (Date.now() - state.lastAt >= CLOUD_BREAKER_COOLDOWN_MS) {
+        const store = load();
+        store[channel] = { failures: 0, paused: false, lastError: state.lastError, lastAt: Date.now() };
+        save(store);
+        notifyChanged();
+        return false;
+    }
+    return true;
 }
 
 export function noteCloudSuccess(channel: CloudChannel): void {
