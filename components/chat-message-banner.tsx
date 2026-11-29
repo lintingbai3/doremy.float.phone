@@ -1,13 +1,25 @@
 "use client";
 
-// 站内消息横幅：只认「消息已落库」这一个事件，因此生活引擎／主动消息／云端同步
-// 不论从哪条链路产生的角色消息都会弹。桌面壳里原来那条链路会被壳环境分支拦住，
-// 这里完全独立，不依赖壳是否支持通知。
+// 站内消息毛玻璃横幅。
+// 为什么单独做：壳环境（安卓 App）里 desktop-shell 原来那条链路会先走「发系统通知
+// 然后 return」，横幅永远不渲染。这里只听两个事件，不关心消息是生活引擎、主动消息、
+// 云端同步还是聊天室推的：
+//   CHAT_MESSAGE_PUSHED_EVENT —— 任何消息落库都会发（覆盖全部来源）
+//   CHAT_MESSAGE_NOTICE_EVENT —— 提示音设置里的「测试弹窗」用这个，方便自测
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { CHAT_MESSAGE_PUSHED_EVENT, getActiveChatSessionId, loadChatSessions, type ChatMessage } from "@/lib/chat-storage";
+import {
+  CHAT_MESSAGE_PUSHED_EVENT,
+  getActiveChatSessionId,
+  loadChatSessions,
+  type ChatMessage,
+} from "@/lib/chat-storage";
 import { loadCharacters } from "@/lib/character-storage";
-import { CHAT_OPEN_SESSION_EVENT } from "@/lib/chat-notification-events";
+import {
+  CHAT_MESSAGE_NOTICE_EVENT,
+  CHAT_OPEN_SESSION_EVENT,
+  type ChatMessageNoticeDetail,
+} from "@/lib/chat-notification-events";
 
 type BannerState = {
   sessionId: string;
@@ -39,46 +51,80 @@ export function ChatMessageBanner() {
     }, AUTO_DISMISS_MS);
   }, [clearTimer]);
 
-  useEffect(() => {
-    const onPushed = (event: Event) => {
-      const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
-      if (!message || message.role !== "assistant" || !message.sessionId) return;
-      // 正在看这个会话就不打扰
-      if (getActiveChatSessionId() === message.sessionId) return;
-      const text = (message.content || "").trim();
-      const body = text || (message.mediaType ? "发来一条消息" : "");
-      if (!body) return;
-      const sessions = loadChatSessions();
-      const session = sessions.find(s => s.id === message.sessionId);
-      const isGroup = session?.isGroup === true;
-      const character = !isGroup && session
-        ? loadCharacters().find(c => c.id === session.contactId)
-        : null;
-      const title = isGroup
-        ? (session?.groupName || "群聊")
-        : (session?.alias || character?.name || "新消息");
-      dragRef.current = { startY: 0, dy: 0, dragging: false, far: false };
-      setDragY(0);
-      setBanner({
-        sessionId: message.sessionId,
-        title,
-        body: body.slice(0, 120),
-        avatar: character?.avatar ?? null,
-      });
-      armTimer();
-    };
-    window.addEventListener(CHAT_MESSAGE_PUSHED_EVENT, onPushed);
-    return () => {
-      window.removeEventListener(CHAT_MESSAGE_PUSHED_EVENT, onPushed);
-      clearTimer();
-    };
-  }, [armTimer, clearTimer]);
-
   const dismiss = useCallback(() => {
     clearTimer();
+    dragRef.current = { startY: 0, dy: 0, dragging: false, far: false };
     setDragY(0);
     setBanner(null);
   }, [clearTimer]);
+
+  // 从会话 + 角色里解析出头像与名字（失败就给兼容值，不影响横幅弹出）
+  const resolve = useCallback((sessionId: string) => {
+    const sessions = loadChatSessions();
+    const session = sessions.find((s) => s.id === sessionId);
+    const isGroup = session?.isGroup === true;
+    const character = !isGroup && session
+      ? loadCharacters().find((c) => c.id === session.contactId)
+      : null;
+    const title = isGroup
+      ? (session?.groupName || "群聊")
+      : (session?.alias || character?.name || "新消息");
+    return { title, avatar: character?.avatar ?? null, isGroup, session };
+  }, []);
+
+  const showBanner = useCallback((input: {
+    sessionId: string;
+    body: string;
+    title?: string;
+    avatar?: string | null;
+    isTest?: boolean;
+  }) => {
+    const messageBody = (input.body || "").trim();
+    if (!input.sessionId || !messageBody) return;
+    // 正在看这个会话就不打扰；“测试弹窗”进去不受这个限制
+    if (!input.isTest && getActiveChatSessionId() === input.sessionId) return;
+    const meta = resolve(input.sessionId);
+    dragRef.current = { startY: 0, dy: 0, dragging: false, far: false };
+    setDragY(0);
+    setBanner({
+      sessionId: input.sessionId,
+      title: (input.title || meta.title || "新消息").slice(0, 24),
+      body: messageBody.slice(0, 120),
+      avatar: input.avatar ?? meta.avatar,
+    });
+    armTimer();
+  }, [armTimer, resolve]);
+
+  useEffect(() => {
+    // 1) 任何消息落库 → 弹
+    const onPushed = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
+      if (!message || message.role !== "assistant" || !message.sessionId) return;
+      const text = (message.content || "").trim();
+      const body = text || (message.mediaType ? "发来一条消息" : "");
+      if (!body) return;
+      showBanner({ sessionId: message.sessionId, body });
+    };
+    // 2) 站内提醒事件（含提示音设置里的“测试弹窗”）→ 弹
+    const onNotice = (event: Event) => {
+      const detail = (event as CustomEvent<ChatMessageNoticeDetail>).detail;
+      if (!detail?.sessionId || !detail.body) return;
+      showBanner({
+        sessionId: detail.sessionId,
+        body: detail.body,
+        title: detail.senderName,
+        avatar: detail.avatar ?? null,
+        isTest: detail.isTest === true,
+      });
+    };
+    window.addEventListener(CHAT_MESSAGE_PUSHED_EVENT, onPushed);
+    window.addEventListener(CHAT_MESSAGE_NOTICE_EVENT, onNotice);
+    return () => {
+      window.removeEventListener(CHAT_MESSAGE_PUSHED_EVENT, onPushed);
+      window.removeEventListener(CHAT_MESSAGE_NOTICE_EVENT, onNotice);
+      clearTimer();
+    };
+  }, [clearTimer, showBanner]);
 
   const onPointerDown = useCallback((e: ReactPointerEvent<HTMLButtonElement>) => {
     dragRef.current = { startY: e.clientY, dy: 0, dragging: true, far: false };
@@ -152,15 +198,32 @@ export function ChatMessageBanner() {
       }}
     >
       {banner.avatar ? (
-        <img src={banner.avatar} alt="" style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+        <img
+          src={banner.avatar}
+          alt=""
+          style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+        />
       ) : (
-        <span style={{ width: 40, height: 40, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(15,23,42,0.08)", fontSize: 16, fontWeight: 600 }}>
+        <span
+          style={{
+            width: 40, height: 40, borderRadius: "50%", flexShrink: 0,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            background: "rgba(15,23,42,0.08)", fontSize: 16, fontWeight: 600,
+          }}
+        >
           {banner.title.slice(0, 1) || "消"}
         </span>
       )}
       <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2 }}>{banner.title}</span>
-        <span style={{ fontSize: 12.5, opacity: 0.72, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{banner.body}</span>
+        <span
+          style={{
+            fontSize: 12.5, opacity: 0.72, lineHeight: 1.3,
+            overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+          }}
+        >
+          {banner.body}
+        </span>
       </div>
       <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, opacity: 0.6 }}>查看</span>
     </button>
