@@ -8,6 +8,7 @@ import { PWAManifestInjector } from "@/components/pwa-manifest-injector";
 import { PWARegistrar } from "@/components/pwa-registrar";
 import { DeviceCompatibilityBootstrap } from "@/components/device-compatibility-bootstrap";
 import { GlobalNoticeHost } from "@/components/ui/global-notice-host";
+import { ChatMessageBanner } from "@/components/chat-message-banner";
 import "../styles/fonts.css";
 import "./globals.css";
 
@@ -53,6 +54,7 @@ export default function RootLayout({
         <ChatPluginBootstrap />
         <ChatReasoningVisibilityController />
         <GlobalNoticeHost />
+        <ChatMessageBanner />
         {children}
       </body>
     </html>
