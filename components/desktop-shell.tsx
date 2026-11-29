@@ -3050,7 +3050,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       // 壳环境：站内横幅整体停用，改发原生系统通知（标题/头像沿用上面的解析结果）。
       // 放在这里是因为「正在看这个会话就不打扰」的判断刚做完——用户要的正是
       // 「除当前聊天页外全线弹系统通知」，过滤逻辑与横幅共用同一处。
-      if (canSendShellNotification()) {
+      // 壳环境以前在这里直接 return，把毛玻璃站内横幅整体换成了系统通知；
+      // 但壳在应用前台会把通知吞掉，用户就“横幅也没有、通知也没有”。
+      // 现在只有页面真的在后台时才交给系统通知，前台继续渲染站内横幅。
+      const pageHiddenNow = typeof document !== "undefined" && document.visibilityState === "hidden";
+      if (canSendShellNotification() && pageHiddenNow) {
         // 第 4 个参数带会话 id：壳点通知时据此直达该会话；旧壳会忽略多余参数。
         sendShellNotification(title, detail.body.trim(), detail.avatar ?? char?.avatar ?? null, detail.sessionId);
         return;
