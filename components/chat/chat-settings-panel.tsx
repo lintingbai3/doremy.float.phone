@@ -1908,9 +1908,15 @@ export function ChatSettingsPanel({
                     confirmLabel="删除"
                     cancelLabel="取消"
                     onConfirm={() => {
-                        removeChatContact(session.contactId);
+                        // session.contactId 可能是「联系人记录 id」（contact_xxx），而
+                        // removeChatContact 是按 characterId 匹配的。直接传 contactId
+                        // 会一条都删不到——好友仍在列表、朋友圈也不隐藏（用户实报）。
+                        // 这里统一解析成真实角色 id 再删。
+                        const targetCharacterId = loadChatContacts().find(c => c.id === session.contactId)?.characterId
+                            || session.contactId;
+                        removeChatContact(targetCharacterId);
                         // Fire-and-forget: AI reacts to being deleted
-                        triggerDeleteFriendReaction(session.contactId).catch(() => {});
+                        triggerDeleteFriendReaction(targetCharacterId).catch(() => {});
                         setShowConfirmDelete(false);
                         onDeleteFriend?.();
                     }}
