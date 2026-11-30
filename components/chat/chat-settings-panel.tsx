@@ -21,6 +21,7 @@ import {
     resolveChatUserAvatar,
     resolveVisionImagePromptLimit,
     type ChatMessage,
+    resolveSessionCharacterId,
 } from "@/lib/chat-storage";
 import {
     GROUP_SELF_KEY,
@@ -582,7 +583,7 @@ export function ChatSettingsPanel({
     const [groupName, setGroupName] = useState(session.groupName || "");
 
     const characters = loadCharacters();
-    const character = characters.find(c => c.id === session.contactId);
+    const character = characters.find(c => c.id === (resolveSessionCharacterId(session) || session.contactId));
 
     const characterName = session.isGroup
         ? (groupName || session.groupName || "群聊")
