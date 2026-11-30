@@ -239,11 +239,15 @@ export function DebugPromptPanel() {
         const sessions = loadChatSessions();
         const chars = loadCharacters();
         const charNameById = new Map(chars.map(c => [c.id, c.name]));
+        // 会话 contactId 可能是联系人记录 id，需要先翻译成角色 id，否则该会话会被漏掉
+        const charIdByContactId = new Map(loadChatContacts().map(c => [c.id, c.characterId]));
+        const resolveSessionCharId = (session: ChatSession) =>
+            charIdByContactId.get(session.contactId) || session.characterId || session.contactId;
         // 不列出已删除角色的残留单聊，也不列出没有任何有效角色的空群聊。
         return sessions
             .filter(session => session.isGroup
                 ? (session.participantIds || []).some(id => charNameById.has(id))
-                : charNameById.has(session.contactId))
+                : charNameById.has(resolveSessionCharId(session)))
             .map(session => {
                 if (session.isGroup) {
                     const fallbackName = (session.participantIds || [])
@@ -258,7 +262,7 @@ export function DebugPromptPanel() {
                 }
                 return {
                     session,
-                    label: charNameById.get(session.contactId) || session.alias || session.contactId,
+                    label: charNameById.get(resolveSessionCharId(session)) || session.alias || session.contactId,
                 };
             });
     // eslint-disable-next-line react-hooks/exhaustive-deps
