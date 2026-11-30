@@ -288,7 +288,10 @@ export function ChatMessageList({ onCloseApp, onOpenHistorySearch, activeSession
                 </div>
                 <div className="px-5 pt-2 flex flex-col">
                     {(() => {
-                            const contactIds = new Set(loadChatContacts().map(c => c.characterId));
+                            // 会话的 contactId 可能存的是「联系人记录 id」(contact_xxx)：
+                            // 这里只收角色 id 会把这类会话整条过滤掉（加了好友却看不到 chats）。
+                            // 联系人记录的 id 一并放进集合，两种存法都能命中。
+                            const contactIds = new Set(loadChatContacts().flatMap(c => [c.characterId, c.id]));
                             const allChars = loadCharacters();
                             const keyword = listFilter.trim().toLowerCase();
                             const showMascot = mascotSettings.chatEnabled
