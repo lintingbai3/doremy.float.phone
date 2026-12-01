@@ -1368,7 +1368,7 @@ function refreshSessionPreviewMetadata(sessions: ChatSession[]): NormalizedList<
  * 兜底自愈：会话行丢失（配额逐出、清缓存、迁移中断）但联系人还在时，把会话补回来。
  * 用「按角色 id 派生」的确定性会话 id，消息就不会因会话行丢失而变孤儿。
  */
-function synthesizeSessionsForContacts(contacts: ChatContact[], sessions: ChatSession[]): NormalizedSessionList {
+function synthesizeSessionsForContacts(contacts: ChatContact[], sessions: ChatSession[]): NormalizedList<ChatSession> {
     if (contacts.length === 0) return { items: sessions, changed: false };
     const known = new Set<string>();
     for (const session of sessions) {
