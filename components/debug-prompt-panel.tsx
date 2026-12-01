@@ -240,7 +240,7 @@ export function DebugPromptPanel() {
         const chars = loadCharacters();
         const charNameById = new Map(chars.map(c => [c.id, c.name]));
         // 会话 contactId 可能是联系人记录 id，需要先翻译成角色 id，否则该会话会被漏掉
-        const charIdByContactId = new Map(loadChatContacts().map(c => [c.id, c.characterId]));
+        const charIdByContactId = new Map<string, string>(loadChatContacts().map(c => [c.id, c.characterId] as [string, string]));
         const resolveSessionCharId = (session: ChatSession) =>
             charIdByContactId.get(session.contactId) || session.characterId || session.contactId;
         // 不列出已删除角色的残留单聊，也不列出没有任何有效角色的空群聊。
