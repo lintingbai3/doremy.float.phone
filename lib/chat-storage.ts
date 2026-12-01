@@ -1364,6 +1364,41 @@ function refreshSessionPreviewMetadata(sessions: ChatSession[]): NormalizedList<
  * before any chat data is accessed. Concurrent calls share the same promise;
  * a failed attempt allows the next call to retry.
  */
+/**
+ * 兜底自愈：会话行丢失（配额逐出、清缓存、迁移中断）但联系人还在时，把会话补回来。
+ * 用「按角色 id 派生」的确定性会话 id，消息就不会因会话行丢失而变孤儿。
+ */
+function synthesizeSessionsForContacts(contacts: ChatContact[], sessions: ChatSession[]): NormalizedSessionList {
+    if (contacts.length === 0) return { items: sessions, changed: false };
+    const known = new Set<string>();
+    for (const session of sessions) {
+        if (session.isGroup) continue;
+        known.add(session.id);
+        known.add(session.contactId);
+        const characterId = resolveSessionCharacterId(session);
+        if (characterId) known.add(characterId);
+    }
+    const added: ChatSession[] = [];
+    for (const contact of contacts) {
+        const characterId = contact.characterId;
+        if (!characterId || known.has(characterId) || known.has(contact.id)) continue;
+        added.push({
+            id: `sess_c_${characterId}`,
+            contactId: characterId,
+            characterId,
+            unreadCount: 0,
+            updatedAt: contact.addedAt || new Date().toISOString(),
+            isPinned: false,
+            bilingualTranslationEnabled: true,
+            collapseBilingualTranslation: true,
+        });
+        known.add(characterId);
+    }
+    if (added.length === 0) return { items: sessions, changed: false };
+    console.warn(`[ChatStorage] 会话缺失，已按联系人补建 ${added.length} 个会话`);
+    return { items: [...sessions, ...added], changed: true };
+}
+
 export function hydrateChatStorage(): Promise<void> {
     if (_hydrated || typeof window === "undefined") return Promise.resolve();
     if (_hydratePromise) return _hydratePromise;
@@ -1378,13 +1413,15 @@ export function hydrateChatStorage(): Promise<void> {
         // otherwise legacy contact_ sessions cannot be canonicalized on first load.
         _contactsCache = normalizedContacts.items;
         const normalizedSessions = normalizeChatSessions(data.sessions);
+        // 会话丢了但联系人还在：先补建再继续
+        const synthesizedSessions = synthesizeSessionsForContacts(normalizedContacts.items, normalizedSessions.items);
         const redirectedMessages = redirectMessagesToPreferredSessions(normalizedSessions.redirects);
-        const refreshedSessions = refreshSessionPreviewMetadata(normalizedSessions.items);
-        normalizedContacts = restoreContactsForPrivateSessions(normalizedContacts.items, normalizedSessions.items);
+        const refreshedSessions = refreshSessionPreviewMetadata(synthesizedSessions.items);
+        normalizedContacts = restoreContactsForPrivateSessions(normalizedContacts.items, synthesizedSessions.items);
         _contactsCache = normalizedContacts.items;
         _sessionsCache = refreshedSessions.items;
         if (normalizedContacts.changed) dbReplaceContacts(normalizedContacts.items);
-        if (normalizedSessions.changed || redirectedMessages > 0 || refreshedSessions.changed) dbReplaceSessions(refreshedSessions.items);
+        if (normalizedSessions.changed || synthesizedSessions.changed || redirectedMessages > 0 || refreshedSessions.changed) dbReplaceSessions(refreshedSessions.items);
         _hydrated = true;
 
         const identityMappings = normalizedContacts.items
@@ -1523,7 +1560,8 @@ export function createOrGetSession(contactId: string): ChatSession {
     if (existing) return existing;
 
     const newSession: ChatSession = {
-        id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        // 有角色 id 时用确定性会话 id：会话行再丢也能把旧消息挂回来
+        id: characterId ? `sess_c_${characterId}` : `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         contactId,
         ...(characterId ? { characterId } : {}),
         unreadCount: 0,
