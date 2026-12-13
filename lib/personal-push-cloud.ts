@@ -5,6 +5,7 @@ import {
 } from "./cloud-backup/config";
 import { kvGet, kvRemove, kvSet, registerKvMigration } from "./kv-db";
 import { isShellEnvironment } from "./shell-detect";
+import { canScheduleOffline } from "./offline-upload-policy";
 import { cloudBreakerPaused, noteCloudFailure, noteCloudSuccess } from "@/lib/cloud-circuit-breaker";
 
 const PERSONAL_PUSH_STATE_KEY = "personal_push_cloud_state_v1";
@@ -129,6 +130,13 @@ export async function setPersonalPushCloudScheduled(enabled: boolean): Promise<v
 }
 
 export function pushJobsFetch(init: RequestInit): Promise<Response> {
+  // Recheck immediately before sending, including jobs assembled while the user toggled off.
+  // Allow reads, cancellations and heartbeats for already active leases.
+  if (init.method?.toUpperCase() === "POST" && !canScheduleOffline()) {
+    return Promise.resolve(new Response(JSON.stringify({ ok: false, error: "本机离线预约上传已暂停" }), {
+      status: 409, headers: { "Content-Type": "application/json" },
+    }));
+  }
   // 壳环境一律走站点任务接口，**不走个人云网关**。
   //
   // 原因是一处无法在客户端弥合的身份错配：个人云网关把任务一律挂在

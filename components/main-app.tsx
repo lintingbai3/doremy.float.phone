@@ -22,6 +22,7 @@ import { resolveActiveIconSkins, type ThemeProfile } from "@/lib/theme-types";
 import { hasPendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { shouldRequestPwaFullscreen } from "@/lib/pwa-display-mode";
 import { installPerformanceDiagnostics } from "@/lib/performance-diagnostics";
+import { installSiteUploadMeter } from "@/lib/site-upload-meter";
 
 const TEXT = {
   loading: "\u52A0\u8F7D\u4E2D...",
@@ -244,6 +245,7 @@ export function MainApp() {
   const [initAttempt, setInitAttempt] = useState(0);
   const [downloadNotice, setDownloadNotice] = useState<{ kind: "success" | "error" | "info"; message: string } | null>(null);
 
+  useEffect(() => installSiteUploadMeter(), []);
   useEffect(() => installPerformanceDiagnostics(), []);
 
   useEffect(() => {

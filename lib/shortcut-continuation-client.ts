@@ -1,5 +1,6 @@
 import type { LlmRequestPayload } from "./llm-provider-adapter";
 import { pushJobsFetch } from "./personal-push-cloud";
+import { canScheduleOffline } from "./offline-upload-policy";
 import { startBailoutHeartbeat } from "./push-bailout-client";
 import { hasAccountPushSubscription } from "./push-client";
 import type { RegexConfig } from "./settings-types";
@@ -34,7 +35,7 @@ export async function armShortcutContinuation(params: {
     appId?: string;
     appTags?: string[];
 }): Promise<ShortcutContinuationHandle | null> {
-    if (typeof window === "undefined" || isSelfHostedModeEnabled()) return null;
+    if (typeof window === "undefined" || isSelfHostedModeEnabled() || !canScheduleOffline()) return null;
     if (!(await hasAccountPushSubscription())) return null;
 
     const triggerKey = `shortcut:${params.commandId}`;

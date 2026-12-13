@@ -6,6 +6,7 @@
  * 不再凭地点相同就伪造一个场景。前台场景持有短租约时，后台任务仍保留在服务端，
  * push-generate 会按快照租约延后执行；前台停止刷新租约后，后台链自动恢复。
  */
+import { canScheduleOffline } from "../offline-upload-policy";
 import { loadCharacters } from "@/lib/character-storage";
 import { loadChatContacts, loadChatSessions, resolveSessionCharacterId } from "@/lib/chat-storage";
 import { armLifeSceneProactiveBailout, cancelBailoutPrefix } from "@/lib/push-bailout-client";
@@ -200,6 +201,8 @@ async function runOnce(): Promise<void> {
     let state = loadVirtualLifeState();
     // 自动续排独立于「主动消息」硬关闭：只要生活引擎开启且 API 可用就会补足未来日程。
     if (await runAutoScheduleRenewal(state)) state = loadVirtualLifeState();
+    // Keep local day planning, skip the cloud sync/arm loop without reporting failures.
+    if (!canScheduleOffline()) return;
     if (!LIFE_PROACTIVE_MESSAGES_ENABLED || !state.settings.enabled || !state.settings.enableCharacterAutonomy || state.settings.enableProactiveSceneMessages === false) {
       const disabledKey = [state.settings.enabled, state.settings.enableCharacterAutonomy, state.settings.enableProactiveSceneMessages].join(":");
       if (disabledKey !== lastDisabledCleanupKey) {

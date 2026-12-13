@@ -1,6 +1,7 @@
 /**
  * Synchronize authoritative player/character presence and active scenes for offline validation.
  */
+import { canScheduleOffline } from "../offline-upload-policy";
 import { loadVirtualLifeState } from "./life-storage";
 import { resolveActorLocation } from "./life-runtime";
 import { recordLifeDiagnostic } from "./life-diagnostics";
@@ -24,7 +25,7 @@ function foregroundLeaseSnapshot(): { foregroundSceneId: string; foregroundLease
 
 
 export async function syncLifeScheduleSnapshot(force = false): Promise<boolean> {
-  if (typeof window === "undefined" || typeof fetch !== "function") return false;
+  if (typeof window === "undefined" || typeof fetch !== "function" || !canScheduleOffline()) return false;
   try {
     const state = loadVirtualLifeState();
     const playerLocationId = resolveActorLocation(state, "player", "player")?.id ?? "";

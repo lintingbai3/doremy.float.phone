@@ -4,6 +4,7 @@
 // buildChatPromptMessages → buildProviderRequest 链路，零新逻辑。
 
 import { bgSetInterval, bgSetTimeout } from "./bg-timer";
+import { canScheduleOffline } from "./offline-upload-policy";
 import { BAILOUT_DIRTY_EVENT } from "./bailout-dirty";
 import { BAILOUT_CANCEL_EVENT, type BailoutCancelDetail } from "./bailout-cancel";
 import { buildChatPromptMessages } from "./chat-engine";
@@ -193,7 +194,7 @@ export async function armReplyBailout(params: {
     replyAfter?: { localMessageId: string; createdAt: string };
     signal?: AbortSignal;
 }): Promise<ReplyBailoutHandle | null> {
-    if (!bailoutEnabled()) return null;
+    if (!canScheduleOffline() || !bailoutEnabled()) return null;
     // The online chat's server fallback must not race the life-scene channel for a
     // character physically present with the player. Otherwise killing the app can
     // produce a chat notification for a turn that belongs to the life scene.
@@ -331,7 +332,7 @@ export async function armFollowUpBailout(
     delaySec: number,
     fireAt: number,
 ): Promise<void> {
-    if (!bailoutEnabled()) return;
+    if (!canScheduleOffline() || !bailoutEnabled()) return;
     try {
         if (!(await hasAccountPushSubscription())) return;
         if (isWithinPushQuietHours(fireAt + FOLLOWUP_BAILOUT_GRACE_MS)) return; // 安静时段不打扰
@@ -497,6 +498,7 @@ export async function armLifeSceneProactiveBailout(input: {
     /** Separate foreground, manual and schedule-owned jobs so they cannot overwrite one another. */
     source?: "foreground" | "manual" | "schedule";
 }): Promise<BailoutArmResult> {
+    if (!canScheduleOffline()) return { ok: false, reason: "本机离线预约上传已暂停" };
     if (!bailoutEnabled()) return { ok: false, reason: "当前环境不支持服务端离线预约" };
     try {
         if (!(await hasAccountPushSubscription())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
@@ -596,6 +598,7 @@ function buildQuietWindowMeta(): { startMin: number; endMin: number; tzOffsetMin
 /** 冷场重连兜底：按「用户最后一条消息 + 间隔」预约服务端触发；
  *  服务端触发一次后会自动排下一发（连发上限内），用户回复后客户端重挂新周期。 */
 export async function armIdleReconnectBailout(rule: IdleReconnectRule): Promise<BailoutArmResult> {
+    if (!canScheduleOffline()) return { ok: false, reason: "本机离线预约上传已暂停" };
     if (!bailoutEnabled()) return { ok: false, reason: "当前环境不支持服务端离线预约" };
     try {
         if (!(await hasAccountPushSubscription())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
@@ -696,6 +699,7 @@ export async function armIdleReconnectBailout(rule: IdleReconnectRule): Promise<
 /** 定时唤醒（稍后主动联系）兜底：创建/刷新时把到点生成预约到服务端。
  *  "已过X分钟"的语境按预定触发时刻精确烤入。 */
 export async function armTimedWakeBailout(schedule: TimedWakeSchedule): Promise<BailoutArmResult> {
+    if (!canScheduleOffline()) return { ok: false, reason: "本机离线预约上传已暂停" };
     if (!bailoutEnabled()) return { ok: false, reason: "当前环境不支持服务端离线预约" };
     try {
         if (!(await hasAccountPushSubscription())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
@@ -747,7 +751,7 @@ export async function armTimedWakeBailout(schedule: TimedWakeSchedule): Promise<
 
 /** 经期关怀兜底：预测未来 7 天内的关怀日，为选中的角色各挂一单（每周期幂等）。 */
 export async function armPeriodCareBailouts(): Promise<void> {
-    if (!bailoutEnabled()) return;
+    if (!canScheduleOffline() || !bailoutEnabled()) return;
     try {
         const config = loadMenstrualConfig();
         if (!config.periodCareEnabled || config.periodCareCharacterIds.length === 0) return;
@@ -819,6 +823,7 @@ let refreshingScheduled = false;
 
 /** 刷新所有"已知触发时刻"的兜底快照（排期变更/切后台/启动时调用，保证上下文最新）。 */
 export async function refreshScheduledBailouts(): Promise<void> {
+    if (!canScheduleOffline()) return;
     if (refreshingScheduled || !bailoutEnabled()) {
         if (!bailoutEnabled()) console.warn("[PushBailout] 跳过刷新：当前环境不支持服务端离线预约");
         return;

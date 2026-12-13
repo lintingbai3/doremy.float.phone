@@ -27,6 +27,7 @@ import { connectPersonalPushCloud, deployPersonalPushCloud, isPersonalPushCloudA
 import { ensurePersonalPushSubscription, getOfflinePushState, markAccountPushSubscribed } from "@/lib/push-client";
 import { diagnoseScheduledBailouts } from "@/lib/push-bailout-diagnostics";
 import { PushSchedulePanel } from "@/components/settings/push-schedule-panel";
+import { SiteUploadPanel } from "./site-upload-panel";
 import { formatSelfCheckReport, runOfflinePushSelfCheck } from "@/lib/push-selfcheck";
 import { getWeixinCloudDeployedAt, markWeixinCloudDeployed, savePushCloudScheduled, saveWeixinCloudScheduled } from "@/lib/cloud-deploy-status";
 import { Input, Select } from "@/components/ui/form";
@@ -37,6 +38,7 @@ const SUPABASE_TOKENS_URL = "https://supabase.com/dashboard/account/tokens";
 export function CloudServicesPage() {
     return (
         <div className="page-menu">
+            <SiteUploadPanel />
             <div className="menu-group" style={{ padding: "18px 16px" }}>
                 <CloudServicesSetup />
             </div>
