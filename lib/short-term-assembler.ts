@@ -35,6 +35,7 @@ import { loadChatOfflineProjectionEntries } from "./chat-offline-storage";
 import { loadCheckPhoneProjectionEntries } from "./checkphone-storage";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { loadCustomAppTimelineEntries } from "./custom-app-storage";
+import { hiddenShortTermEventKeySet, shortTermEventKey } from "./short-term-hidden";
 import {
     canCharacterSeeMomentPost,
     getVisibleMomentCommentsForCharacter,
@@ -954,7 +955,11 @@ export function loadNativeTimeline(
 
     // Sort by timestamp ascending
     entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-    return entries;
+    // 用户在记忆库「短期」里手动删除的事件：从这里统一过滤，
+    // 让记忆库展示、提示词注入（recent_* 块）和长期总结都看不到它。
+    const hiddenKeys = hiddenShortTermEventKeySet(characterId);
+    if (hiddenKeys.size === 0) return entries;
+    return entries.filter(entry => !hiddenKeys.has(shortTermEventKey(entry)));
 }
 
 // Fixed order — lower = further from LLM output (appears higher in prompt)

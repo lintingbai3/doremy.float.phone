@@ -31,6 +31,14 @@ import { resolveAuxiliaryApiConfig, resolveUserIdentity } from "@/lib/settings-s
 import { generateEmbedding, resolveEmbeddingModel } from "@/lib/memory-embedding";
 import { BINDING_ACCENTS } from "@/lib/ui-accent-colors";
 import { memorySourceLabel } from "@/lib/memory-injector";
+import {
+    clearHiddenShortTermEvents,
+    hideShortTermEvent,
+    loadHiddenShortTermEvents,
+    shortTermEventKey,
+    unhideShortTermEvent,
+    type HiddenShortTermEvent,
+} from "@/lib/short-term-hidden";
 
 type MemoryView = "list" | "detail" | "settings";
 type MemoryTab = "short" | "shared" | "core" | "long";
@@ -226,6 +234,8 @@ export function MemoryBankPage({
     const [summarizeRangeOpen, setSummarizeRangeOpen] = useState(false);
     const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
     const [activeTimelineTags, setActiveTimelineTags] = useState<Set<string>>(new Set());
+    const [hiddenEvents, setHiddenEvents] = useState<HiddenShortTermEvent[]>([]);
+    const [confirmDeleteEventKey, setConfirmDeleteEventKey] = useState<string | null>(null);
 
     const disabledSourceCount = MEMORY_SOURCE_OPTIONS
         .filter(source => (config.shortTermAllowedSources ?? {})[source.key] === false).length;
@@ -340,8 +350,16 @@ export function MemoryBankPage({
         // Give the Shared Events tab its own window so a busy chat/photo timeline
         // cannot crowd out recent Life experiences or Photo Wall co-creations.
         setSharedEvents(sharedEvents.slice(-MEMORY_TIMELINE_ENTRY_CAP));
+        setHiddenEvents(loadHiddenShortTermEvents(charId));
         setLoading(false);
     }, []);
+
+    // 设置页里的「已删除的短期记忆」也需要最新名单
+    useEffect(() => {
+        if (view === "settings" && selectedCharId) {
+            setHiddenEvents(loadHiddenShortTermEvents(selectedCharId));
+        }
+    }, [view, selectedCharId]);
 
     // Reload detail data when view changes to detail
     useEffect(() => {
@@ -382,6 +400,56 @@ export function MemoryBankPage({
 
     const showNotice = (msg: string) => {
         onNotice?.(msg);
+    };
+
+    // 键 → 预览/来源标签：删除确认框与「已删除」列表需要它来说明删的是哪一条。
+    const eventMetaByKey = useMemo(() => {
+        const map = new Map<string, { preview: string; label: string }>();
+        for (const evt of [...shortTermEvents, ...sharedEvents]) {
+            const key = shortTermEventKey(evt);
+            if (map.has(key)) continue;
+            map.set(key, {
+                preview: evt.content.replace(/^\[[^\]]+\]\s*/, "").replace(/\s+/g, " ").slice(0, 60),
+                label: evt.customAppLabel || evt.customAppName || (
+                    evt.sourceApp === "chat" ? (evt.sourceDetail === "group" ? "群聊" : "聊天")
+                        : evt.sourceApp === "moments" ? "朋友圈"
+                            : evt.sourceApp === "story" ? "剧情"
+                                : evt.sourceApp === "life" ? "生活"
+                                    : evt.sourceApp === "diary" ? "日记便签"
+                                        : evt.sourceApp === "game" ? "小游戏"
+                                            : evt.sourceApp === "map" ? "冒险"
+                                                : evt.sourceApp === "vn" ? "漫卷"
+                                                    : evt.sourceApp === "photo_wall" ? "照片墙"
+                                                        : "其他来源"
+                ),
+            });
+        }
+        return map;
+    }, [shortTermEvents, sharedEvents]);
+
+    /** 隐藏（删除）一条短期事件：不再显示、不再进提示词、不再参与长期总结。 */
+    const handleHideShortTermEvent = (sourceKey: string) => {
+        if (!selectedCharId || !sourceKey) return;
+        const meta = eventMetaByKey.get(sourceKey);
+        hideShortTermEvent(selectedCharId, {
+            key: sourceKey,
+            preview: meta?.preview,
+            label: meta?.label,
+        });
+        setConfirmDeleteEventKey(null);
+        loadDetailData(selectedCharId);
+        setHiddenEvents(loadHiddenShortTermEvents(selectedCharId));
+        showNotice("已删除这条短期记忆");
+    };
+
+    /** 恢复一条被删除的短期事件。 */
+    const handleUnhideShortTermEvent = (key: string) => {
+        if (!selectedCharId || !key) return;
+        if (unhideShortTermEvent(selectedCharId, key)) {
+            setHiddenEvents(loadHiddenShortTermEvents(selectedCharId));
+            if (view === "detail") loadDetailData(selectedCharId);
+            showNotice("已恢复这条短期记忆");
+        }
     };
 
     const handleManualSummarize = async (range: SummarizeRange = "auto") => {
@@ -731,6 +799,7 @@ export function MemoryBankPage({
                                 events={shortTermEvents}
                                 userName={resolveUserIdentity(selectedCharId!)?.name || "用户"}
                                 activeTags={activeTimelineTags}
+                                onDeleteEvent={setConfirmDeleteEventKey}
                             />
                         </>
                     ) : activeTab === "shared" ? (
@@ -744,6 +813,7 @@ export function MemoryBankPage({
                                 events={sharedEvents}
                                 userName={resolveUserIdentity(selectedCharId!)?.name || "用户"}
                                 activeTags={activeTimelineTags}
+                                onDeleteEvent={setConfirmDeleteEventKey}
                             />
                         )
                     ) : activeTab === "core" ? (
@@ -886,6 +956,22 @@ export function MemoryBankPage({
                                 </div>
                             </div>
                         </div>
+                    );
+                })()}
+
+                {/* Confirm delete a single short-term event */}
+                {confirmDeleteEventKey && (() => {
+                    const meta = eventMetaByKey.get(confirmDeleteEventKey);
+                    return (
+                        <ConfirmDialog
+                            title="删除这条短期记忆？"
+                            message={`${meta?.label ? `【${meta.label}】` : ""}${meta?.preview || "（该条内容）"}。删除后它不再出现在记忆库，也不再进提示词和长期总结；原始数据保留，可在记忆库设置里恢复。`}
+                            icon={AlertCircle}
+                            variant="danger"
+                            confirmLabel="删除"
+                            onConfirm={() => handleHideShortTermEvent(confirmDeleteEventKey)}
+                            onCancel={() => setConfirmDeleteEventKey(null)}
+                        />
                     );
                 })()}
 
@@ -1103,6 +1189,57 @@ export function MemoryBankPage({
                         </div>
                     </div>
                 ) : null}
+
+                {/* 已删除的短期记忆（可恢复） */}
+                <p className="menu-group-desc mx-2">已删除的短期记忆</p>
+                <div className="menu-group">
+                    {hiddenEvents.length === 0 ? (
+                        <div className="menu-item">
+                            <div className="menu-label-group">
+                                <span className="menu-label">暂无已删除的短期记忆</span>
+                                <span className="menu-desc">在「短期」页点某条记录右侧的垃圾桶即可单独删除，删掉的会列在这里，随时可恢复</span>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="menu-item">
+                                <div className="menu-label-group">
+                                    <span className="menu-label">已删除 {hiddenEvents.length} 条</span>
+                                    <span className="menu-desc">删除只隐藏，不影响来源数据；恢复后重新出现在时间线并进入提示词</span>
+                                </div>
+                                <div className="menu-right">
+                                    <button
+                                        className="ui-btn ui-btn-outline py-1 px-3 ts-12"
+                                        onClick={() => {
+                                            if (!selectedCharId) return;
+                                            clearHiddenShortTermEvents(selectedCharId);
+                                            setHiddenEvents([]);
+                                            showNotice("已恢复全部被删除的短期记忆");
+                                        }}
+                                    >
+                                        全部恢复
+                                    </button>
+                                </div>
+                            </div>
+                            {hiddenEvents.map(item => (
+                                <div className="menu-item" key={item.key}>
+                                    <div className="menu-label-group">
+                                        <span className="menu-label">{item.label || "短期事件"}</span>
+                                        <span className="menu-desc">{item.preview || "（无预览）"}</span>
+                                    </div>
+                                    <div className="menu-right">
+                                        <button
+                                            className="ui-btn ui-btn-outline py-1 px-3 ts-12"
+                                            onClick={() => handleUnhideShortTermEvent(item.key)}
+                                        >
+                                            恢复
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </>
+                    )}
+                </div>
 
                 {/* Feature toggles */}
                 <p className="menu-group-desc mx-2">自动化</p>

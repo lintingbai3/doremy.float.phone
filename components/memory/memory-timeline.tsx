@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { buildTwoLevelMomentThreads } from "@/lib/moments-comment-threading";
 import { findStickerByName } from "@/lib/sticker-data";
 import { getChatImageFromIndexedDB } from "@/lib/chat-asset-storage";
+import { shortTermEventKey } from "@/lib/short-term-hidden";
 
 /* ================================================================
    标签筛选：顶部胶囊按来源收纳过滤
@@ -89,7 +91,11 @@ type ParsedProjection = {
     message: string;
 };
 
-type ParsedEntry = ParsedChat | ParsedGroupChat | ParsedMoment | ParsedSystem | ParsedProjection;
+// sourceKey 是这条事件在短期时间线里的唯一键（见 lib/short-term-hidden.ts），
+// 删除按钮按它把这条事件记进「已删除」名单。
+type ParsedEntry = (ParsedChat | ParsedGroupChat | ParsedMoment | ParsedSystem | ParsedProjection) & {
+    sourceKey?: string;
+};
 
 type TimelineCluster = {
     id: string;
@@ -446,7 +452,57 @@ function formatClusterDate(cluster: TimelineCluster): string {
    Inline detail — renders the former modal content inside cards
    ================================================================ */
 
-function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
+/** 每条事件右侧的「删除这条短期记忆」小按钮；父组件不传 onDeleteEvent 时不渲染。 */
+function EventDeleteButton({
+    sourceKey,
+    label,
+    onDeleteEvent,
+}: {
+    sourceKey?: string;
+    label?: string;
+    onDeleteEvent?: (sourceKey: string) => void;
+}) {
+    if (!sourceKey || !onDeleteEvent) return null;
+    return (
+        <button
+            type="button"
+            className="mem-tl-event-del"
+            title={`删除这条短期记忆${label ? `（${label}）` : ""}`}
+            aria-label="删除这条短期记忆"
+            style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flex: "none",
+                width: 22,
+                height: 22,
+                marginLeft: 4,
+                padding: 0,
+                borderRadius: 6,
+                border: "1px solid color-mix(in srgb, var(--c-danger, #d66) 26%, transparent)",
+                background: "transparent",
+                color: "var(--c-danger, #d66)",
+                opacity: 0.72,
+                cursor: "pointer",
+                verticalAlign: "middle",
+            }}
+            onClick={(event) => {
+                event.stopPropagation();
+                onDeleteEvent(sourceKey);
+            }}
+        >
+            <Trash2 size={12} strokeWidth={1.9} />
+        </button>
+    );
+}
+
+function ClusterDetail({
+    cluster,
+    onDeleteEvent,
+}: {
+    cluster: TimelineCluster;
+    onDeleteEvent?: (sourceKey: string) => void;
+}) {
     return (
         <div className="mem-tl-card-detail" onClick={(event) => event.stopPropagation()}>
             {(() => {
@@ -476,6 +532,7 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                         return (
                                             <div key={entry.id} className="mem-tl-system">
                                                 <span>{entry.message}</span>
+                                                <EventDeleteButton sourceKey={entry.sourceKey} onDeleteEvent={onDeleteEvent} />
                                             </div>
                                         );
                                     }
@@ -491,6 +548,11 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                                     {e.sender}
                                                     {e.type === "group" && <span className="mem-tl-bubble-group">{e.groupName}</span>}
                                                     <span className="mem-tl-bubble-ts">{fmtTime(e.timestamp)}</span>
+                                                    <EventDeleteButton
+                                                        sourceKey={e.sourceKey}
+                                                        label={e.type === "group" ? e.groupName : e.sender}
+                                                        onDeleteEvent={onDeleteEvent}
+                                                    />
                                                 </span>
                                                 <div className="chat-music-share-card">
                                                     <div className="chat-music-share-body">
@@ -518,6 +580,11 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                                 {e.sender}
                                                 {e.type === "group" && <span className="mem-tl-bubble-group">{e.groupName}</span>}
                                                 <span className="mem-tl-bubble-ts">{fmtTime(e.timestamp)}</span>
+                                                <EventDeleteButton
+                                                    sourceKey={e.sourceKey}
+                                                    label={e.type === "group" ? e.groupName : e.sender}
+                                                    onDeleteEvent={onDeleteEvent}
+                                                />
                                             </span>
                                             <div className="mem-tl-bubble-body">
                                                 <p className="mem-tl-bubble-text">{renderWithStickers(e.message)}</p>
@@ -537,6 +604,11 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                         <span className="ui-status-tag" data-variant="action" style={{ marginRight: 6, fontSize: "calc(10px*var(--app-text-scale,1))" }}>{entry.label}</span>
                                         <span className="mem-tl-projection-text">{entry.message}</span>
                                         <span className="mem-tl-bubble-ts" style={{ marginLeft: 6 }}>{fmtTime(entry.timestamp)}</span>
+                                        <EventDeleteButton
+                                            sourceKey={entry.sourceKey}
+                                            label={entry.label}
+                                            onDeleteEvent={onDeleteEvent}
+                                        />
                                     </div>
                                 );
                             })()
@@ -549,6 +621,11 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                         <div className="mem-tl-moment-head">
                                             <span className="mem-tl-moment-author">{entry.author}</span>
                                             <span className="mem-tl-bubble-ts">{fmtTime(entry.timestamp)}</span>
+                                            <EventDeleteButton
+                                                sourceKey={entry.sourceKey}
+                                                label="朋友圈"
+                                                onDeleteEvent={onDeleteEvent}
+                                            />
                                         </div>
                                         <p className="mem-tl-moment-text">{entry.content}</p>
                                         {entry.location && <span className="mem-tl-moment-loc">{entry.location}</span>}
@@ -620,6 +697,8 @@ type Props = {
     events: NativeTimelineEntry[];
     userName: string;
     activeTags?: ReadonlySet<string>;
+    /** 点某条事件上的删除按钮时回调（参数是 shortTermEventKey 生成的键）；不传就不显示删除按钮 */
+    onDeleteEvent?: (sourceKey: string) => void;
 };
 
 const EMPTY_ACTIVE_TAGS: ReadonlySet<string> = new Set<string>();
@@ -627,7 +706,7 @@ const EMPTY_ACTIVE_TAGS: ReadonlySet<string> = new Set<string>();
 // 每批渲染的簇数：全部一次性渲染会在重数据账号上把 DOM 撑爆
 const CLUSTER_PAGE_SIZE = 30;
 
-export function MemoryTimeline({ events, userName, activeTags = EMPTY_ACTIVE_TAGS }: Props) {
+export function MemoryTimeline({ events, userName, activeTags = EMPTY_ACTIVE_TAGS, onDeleteEvent }: Props) {
     const [expandedClusterId, setExpandedClusterId] = useState<string | null>(null);
     const [visibleCount, setVisibleCount] = useState(CLUSTER_PAGE_SIZE);
 
@@ -637,7 +716,12 @@ export function MemoryTimeline({ events, userName, activeTags = EMPTY_ACTIVE_TAG
     }, [events, activeTags]);
 
     const clusters = useMemo(() => {
-        const parsed = filteredEvents.map(e => parseEntry(e, userName)).filter((e): e is ParsedEntry => e !== null);
+        const parsed = filteredEvents
+            .map(e => {
+                const entry = parseEntry(e, userName);
+                return entry ? { ...entry, sourceKey: shortTermEventKey(e) } : null;
+            })
+            .filter((e): e is ParsedEntry => e !== null);
         return clusterByTimeGap(parsed);
     }, [filteredEvents, userName]);
 
@@ -691,7 +775,7 @@ export function MemoryTimeline({ events, userName, activeTags = EMPTY_ACTIVE_TAG
                                 <span className="mem-tl-card-count">{cluster.entryCount} 条记录</span>
                             </div>
                             {expanded ? (
-                                <ClusterDetail cluster={cluster} />
+                                <ClusterDetail cluster={cluster} onDeleteEvent={onDeleteEvent} />
                             ) : (
                                 <div className="mem-tl-card-excerpts">
                                     {cluster.excerpts.length > 0 ? cluster.excerpts.map((ex, i) => (

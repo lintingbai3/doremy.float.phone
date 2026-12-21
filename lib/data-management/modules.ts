@@ -192,6 +192,7 @@ const PRIMARY_DATA_MODULES: DataModuleDefinition[] = [
           "note_wall_events_",
           "ai_phone_interview_magazine_events_",
           "ai_phone_cocreate_events_",
+          "ai_phone_short_term_hidden_v1:",
         ],
       },
       {
