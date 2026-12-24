@@ -9,6 +9,12 @@ import {
     stripHallucinatedTimestamps,
 } from "./api-helpers";
 import { resolveEnabledGenerationParameters } from "./generation-parameters";
+import {
+    ANTHROPIC_THINKING_BUDGET,
+    ANTHROPIC_THINKING_MIN_OUTPUT_TOKENS,
+    GEMINI_THINKING_BUDGET,
+    resolveReasoningEffort,
+} from "./reasoning-effort";
 
 export type LlmProviderKind = "openai-compatible" | "anthropic" | "gemini";
 export type NativeToolProtocol = "openai-compatible" | "anthropic" | "gemini";
@@ -540,6 +546,16 @@ function buildOpenAICompatibleRequest(
             },
         }));
     }
+    // 思考强度：只有用户在 API 配置里显式选了档位才发字段，没选则请求体与原来完全一致。
+    // OpenRouter 用 reasoning.effort，其余 OpenAI 兼容渠道（含各类中转站）用官方别名 reasoning_effort。
+    const reasoningEffort = resolveReasoningEffort(config);
+    if (reasoningEffort) {
+        if (config.provider === "OpenRouter") {
+            body.reasoning = { effort: reasoningEffort };
+        } else {
+            body.reasoning_effort = reasoningEffort;
+        }
+    }
     return {
         url: buildChatCompletionsUrl(baseUrl),
         headers: buildRequestHeaders(config, baseUrl),
@@ -589,6 +605,20 @@ function buildAnthropicRequest(
             description: tool.description,
             input_schema: tool.parameters,
         }));
+    }
+    // 思考强度 → Anthropic 扩展思考：thinking.budget_tokens（协议要求 >=1024 且 < max_tokens），
+    // 同时必须移除 temperature / top_p / top_k（开着 thinking 时这几个参数只允许默认值，带上直接 400）。
+    const anthropicEffort = resolveReasoningEffort(config);
+    if (anthropicEffort) {
+        const budget = ANTHROPIC_THINKING_BUDGET[anthropicEffort];
+        const currentMaxTokens = typeof body.max_tokens === "number" ? body.max_tokens : ANTHROPIC_AUTO_MAX_TOKENS;
+        if (currentMaxTokens <= budget) {
+            body.max_tokens = budget + ANTHROPIC_THINKING_MIN_OUTPUT_TOKENS;
+        }
+        body.thinking = { type: "enabled", budget_tokens: budget };
+        delete body.temperature;
+        delete body.top_p;
+        delete body.top_k;
     }
     return {
         url: `${baseUrl.replace(/\/$/, "")}/messages`,
@@ -662,6 +692,15 @@ function buildGeminiRequest(
             { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
         ],
     };
+    // 思考强度 → Gemini thinkingConfig.thinkingBudget；includeThoughts 让模型把思考片段回传，
+    // 才会进入本应用已支持的 reasoning 展示链路（thought:true 的 part）。
+    const geminiEffort = resolveReasoningEffort(config);
+    if (geminiEffort) {
+        generationConfig.thinkingConfig = {
+            thinkingBudget: GEMINI_THINKING_BUDGET[geminiEffort],
+            includeThoughts: true,
+        };
+    }
     if (Object.keys(generationConfig).length > 0) body.generationConfig = generationConfig;
     if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
     if (options.tools?.length) {

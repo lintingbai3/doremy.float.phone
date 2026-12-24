@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, useContext } from "react";
 import { Plus, RefreshCw, Rss, AlertCircle, FileEdit, Trash2, X, Check } from "lucide-react";
 import { SettingsContext } from "../phone-settings-app";
-import type { ApiConfig } from "@/lib/settings-types";
+import type { ApiConfig, ReasoningEffortLevel } from "@/lib/settings-types";
+import { REASONING_EFFORT_LABELS, REASONING_EFFORT_LEVELS } from "@/lib/reasoning-effort";
 import { loadApiConfigs, removeApiConfigReferences, saveApiConfigs } from "@/lib/settings-storage";
 import { generateEmbedding, isEmbeddingModelName } from "@/lib/memory-embedding";
 import { ConfirmDialog } from "@/components/ui/modal";
@@ -384,6 +385,27 @@ export function ApiSettings() {
                                                     />
                                                 )}
                                             </div>
+                                        </div>
+
+                                        <div className="flex flex-col gap-1">
+                                            <label className="menu-desc ml-1">思考强度 (Reasoning Effort)</label>
+                                            <select
+                                                value={config.reasoningEffort || ""}
+                                                onChange={(e) => updateConfig(config.id, {
+                                                    reasoningEffort: e.target.value
+                                                        ? (e.target.value as ReasoningEffortLevel)
+                                                        : undefined,
+                                                })}
+                                                className="ui-select"
+                                            >
+                                                <option value="">默认（不发送，跟随模型）</option>
+                                                {REASONING_EFFORT_LEVELS.map(level => (
+                                                    <option key={level} value={level}>{REASONING_EFFORT_LABELS[level]}</option>
+                                                ))}
+                                            </select>
+                                            <span className="menu-desc ml-1 whitespace-normal break-words leading-[1.45]">
+                                                选「默认」不会发送任何推理相关字段。选择档位后按协议换算：OpenAI 兼容渠道发 reasoning_effort（OpenRouter 发 reasoning.effort）；Anthropic 发 thinking.budget_tokens 并自动去掉 temperature/top_p/top_k；Gemini 发 thinkingConfig.thinkingBudget。服务商/模型不支持该参数时会报 400，改回「默认」即可恢复。
+                                            </span>
                                         </div>
 
                                         <div className="flex gap-3 mt-1">

@@ -151,6 +151,9 @@ export type RegexConfig = SettingItemMeta & {
 };
 
 // --- ApiConfig (migrated from api-settings.tsx) ---
+/** 思考强度档位（app 侧统一四档，各家协议在请求体里各自换算） */
+export type ReasoningEffortLevel = "minimal" | "low" | "medium" | "high";
+
 export type ApiConfig = {
     id: string;
     name?: string;
@@ -162,6 +165,8 @@ export type ApiConfig = {
     enableImageRecognition: boolean;
     enableImageGeneration: boolean;
     preventEmptyGenerateRambling?: boolean;
+    /** 思考强度（推理强度）。未设置 = 不向服务商发送任何推理相关字段，沿用模型默认。 */
+    reasoningEffort?: ReasoningEffortLevel;
 };
 
 // --- VoiceApiConfig (migrated from voice-settings.tsx) ---
